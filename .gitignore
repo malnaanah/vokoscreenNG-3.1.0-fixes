@@ -1,0 +1,13 @@
+# Build output and downloaded build tools
+/build/*
+
+# Source tarball downloaded by build.sh
+/vokoscreen-ng_*.orig.tar.gz
+/vokoscreen-ng_*.orig.tar.gz.part
+
+# Local task notes (not published)
+/vokoscreenNG-task.txt
+
+# Editor backup files
+*~
+*.swp

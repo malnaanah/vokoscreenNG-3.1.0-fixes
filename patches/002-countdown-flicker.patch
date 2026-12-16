@@ -1,0 +1,163 @@
+diff --git a/src/countdown/QvkCountdown.cpp b/src/countdown/QvkCountdown.cpp
+index 11653fe..f41b9f1 100644
+--- a/src/countdown/QvkCountdown.cpp
++++ b/src/countdown/QvkCountdown.cpp
+@@ -51,6 +51,13 @@ void QvkCountdown::init()
+     animationTimer->setTimerType( Qt::PreciseTimer );
+     connect( animationTimer, SIGNAL( timeout() ), this, SLOT( slot_updateAnimationTimer() ) );
+ 
++    // Used to delay the start of the recording a few milliseconds until the
++    // countdown window has really left the screen
++    finishTimer = new QTimer( this );
++    finishTimer->setTimerType( Qt::PreciseTimer );
++    finishTimer->setSingleShot( true );
++    connect( finishTimer, SIGNAL( timeout() ), this, SLOT( slot_finishCountdown() ) );
++
+     hide();
+ }
+ 
+@@ -87,6 +94,14 @@ void QvkCountdown::startCountdown( int value )
+         vkCountdownWindow->setWindowFlag( Qt::WindowTransparentForInput, false );
+     }
+ #endif
++    // A pending finish of a previous countdown must not start a recording
++    finishTimer->stop();
++
++    // Reset a still running "Recording Finished" message, otherwise the OSD
++    // would be painted instead of the countdown
++    vkCountdownWindow->slot_hideRecordingFinished();
++
++    vkCountdownWindow->setWindowOpacity( 1.0 );
+     vkCountdownWindow->setGeometry( x, y, Width, Height );
+     vkCountdownWindow->show();
+     vkCountdownWindow->countValue = value;
+@@ -105,15 +120,30 @@ void QvkCountdown::slot_updateTimer()
+ 
+     if ( vkCountdownWindow->countValue == 0 )
+     {
+-        vkCountdownWindow->setGeometry( x, y, 1, 1 );
+-        vkCountdownWindow->hide();
+         timer->stop();
+         animationTimer->stop();
+-        emit signal_countDownfinish( true );
++
++        // Make the window invisible immediately. With an active compositor
++        // (KWin, Mutter, ...) a hidden window is faded out for some
++        // milliseconds and was captured in the first frames of the recording:
++        // the countdown flickered in the recording.
++        vkCountdownWindow->setWindowOpacity( 0.0 );
++        vkCountdownWindow->setGeometry( x, y, 1, 1 );
++        vkCountdownWindow->hide();
++
++        // In addition wait until the window manager has really removed the
++        // window and the screen has been repainted, then start the recording.
++        finishTimer->start( 300 );
+     }
+ }
+ 
+ 
++void QvkCountdown::slot_finishCountdown()
++{
++    emit signal_countDownfinish( true );
++}
++
++
+ void QvkCountdown::slot_updateAnimationTimer()
+ {
+     vkCountdownWindow->gradValue = vkCountdownWindow->gradValue - 20;
+@@ -125,6 +155,7 @@ void QvkCountdown::slot_cancel( bool value )
+ {
+     timer->stop();
+     animationTimer->stop();
++    finishTimer->stop();
+     emit signal_countDownCancel( value);
+ }
+ 
+@@ -140,8 +171,24 @@ void QvkCountdown::startRecordingFinished( int seconds )
+         vkCountdownWindow->setWindowFlag( Qt::WindowTransparentForInput, true );
+     }
+ #endif
++    vkCountdownWindow->setWindowOpacity( 1.0 );
+     vkCountdownWindow->setGeometry( x_osd, y_osd, osdWidth, osdHeight );
+     vkCountdownWindow->show();
+     vkCountdownWindow->startRecordingFinished( seconds );
+     vkCountdownWindow->raise();
+ }
++
++
++void QvkCountdown::hideRecordingFinished()
++{
++    if ( vkCountdownWindow->recordingFinishedValue > 0 )
++    {
++        vkCountdownWindow->slot_hideRecordingFinished();
++    }
++}
++
++
++bool QvkCountdown::isRecordingFinishedVisible()
++{
++    return ( vkCountdownWindow->recordingFinishedValue > 0 );
++}
+diff --git a/src/countdown/QvkCountdown.h b/src/countdown/QvkCountdown.h
+index dd8a3ef..006a617 100644
+--- a/src/countdown/QvkCountdown.h
++++ b/src/countdown/QvkCountdown.h
+@@ -37,6 +37,8 @@ public:
+     void init();
+     void startCountdown(int value );
+     void startRecordingFinished( int seconds );
++    void hideRecordingFinished();
++    bool isRecordingFinishedVisible();
+     int x;
+     int y;
+     int Width;
+@@ -55,12 +57,14 @@ private:
+     void createCountdownWindow();
+     QTimer *timer;
+     QTimer *animationTimer;
++    QTimer *finishTimer;
+ 
+ 
+ private slots:
+     void slot_updateTimer();
+     void slot_updateAnimationTimer();
+     void slot_cancel( bool value );
++    void slot_finishCountdown();
+ 
+ 
+ protected:
+diff --git a/src/countdown/QvkCountdownWindow.cpp b/src/countdown/QvkCountdownWindow.cpp
+index 2757b25..1150e7c 100644
+--- a/src/countdown/QvkCountdownWindow.cpp
++++ b/src/countdown/QvkCountdownWindow.cpp
+@@ -204,7 +204,10 @@ void QvkCountdownWindow::mousePressEvent( QMouseEvent *event )
+ 
+ void QvkCountdownWindow::slot_hideRecordingFinished()
+ {
++    recordingFinishedTimer->stop();
+     recordingFinishedValue = 0;
++    // Invisible at once, so a compositor fade out cannot be recorded
++    setWindowOpacity( 0.0 );
+     hide();
+ }
+ 
+diff --git a/src/mainwindow.cpp b/src/mainwindow.cpp
+index 670cdca..ff1f944 100644
+--- a/src/mainwindow.cpp
++++ b/src/mainwindow.cpp
+@@ -1604,6 +1604,15 @@ QString QvkMainWindow::Vk_get_Videocodec_Encoder()
+ 
+ void QvkMainWindow::slot_preStart()
+ {
++    // A "Recording Finished" message of the previous recording must not be
++    // captured by this recording.
++    if ( vkCountdown->isRecordingFinishedVisible() == true )
++    {
++        vkCountdown->hideRecordingFinished();
++        // Give the window manager time to remove the window from the screen
++        QThread::msleep( 300 );
++    }
++
+     // Create Folder if not exists
+     QDir dir( ui->lineEditVideoPath->text() );
+     if ( !dir.exists() )

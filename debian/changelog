@@ -1,0 +1,17 @@
+vokoscreen-ng (3.1.0-1) jammy; urgency=medium
+
+  * Local rebuild of vokoscreenNG 3.1.0 using the same package name and
+    version as the distribution package.
+  * Show "vokoscreenNG (with fixes) 3.1.0" in the title bar.
+  * Add a "Recording Finished" on-screen message that is shown after a
+    screen recording has been stopped.
+  * Add an option below "Countdown" with a slider to set the duration of
+    the message in seconds (0 = disabled).
+  * Add the new translation string to all shipped translations.
+  * Make the countdown window invisible at once and delay the recording
+    start by a few milliseconds, so the window manager fade-out of the
+    countdown window is no longer captured in the recording.
+  * Hide a still visible "Recording Finished" message when a new recording
+    is started, so it cannot appear in the new recording.
+
+ -- Mahmoud <mahmoud@localhost>  Tue, 15 Dec 2026 21:30:00 +0300

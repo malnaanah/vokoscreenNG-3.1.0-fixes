@@ -1,0 +1,2 @@
+# Overriding a false positive (an ocasional byte sequence, not a word).
+vokoscreen-ng: spelling-error-in-binary usr/bin/vokoscreenNG Yur Your

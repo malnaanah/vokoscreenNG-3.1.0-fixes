@@ -1,0 +1,26 @@
+diff --git a/src/mainwindow.cpp b/src/mainwindow.cpp
+index ff1f944..23d6d2a 100644
+--- a/src/mainwindow.cpp
++++ b/src/mainwindow.cpp
+@@ -191,7 +191,7 @@ QvkMainWindow::QvkMainWindow(QWidget *parent) : QMainWindow(parent),
+     ui->help_log_sendreport->setHidden( true );
+ #endif
+ 
+-    setWindowTitle( global::name + " " + global::version );
++    setWindowTitle( global::name + " (with fixes) " + global::version );
+     QIcon icon( QString::fromUtf8( ":/pictures/logo/logo.png" ) );
+     setWindowIcon( icon );
+ 
+diff --git a/src/wayland/mainWindow_wl.cpp b/src/wayland/mainWindow_wl.cpp
+index d43f152..c89ad46 100644
+--- a/src/wayland/mainWindow_wl.cpp
++++ b/src/wayland/mainWindow_wl.cpp
+@@ -66,7 +66,7 @@ void QvkMainWindow_wl::set_LogController()
+ 
+ void QvkMainWindow_wl::set_WindowTitle()
+ {
+-    setWindowTitle( global::name + " " + global::version );
++    setWindowTitle( global::name + " (with fixes) " + global::version );
+     QIcon icon( QString::fromUtf8( ":/pictures/logo/logo.png" ) );
+     setWindowIcon( icon );
+ }

@@ -1,0 +1,139 @@
+vokoscreenNG 3.1.0-1 - local build
+==================================
+
+Overview
+--------
+  Local build of vokoscreenNG 3.1.0 (the version of the installed
+  distribution package vokoscreen-ng 3.1.0-1) with three patches applied:
+
+    001  "Recording Finished" on-screen message after stopping a recording
+    002  countdown flicker fix
+    003  "(with fixes)" in the title bar
+
+  The package keeps the name and version of the distribution package, so
+  it replaces the installed distribution build of the same version.
+
+Contents of this folder
+-----------------------
+  build/             the installable Debian package and AppImage (only
+                     packages that need to be (re)installed are kept here)
+  vokoscreenNG-3.1.0/ pristine vokoscreenNG 3.1.0 source from the Ubuntu
+                     22.04 source package (vokoscreen-ng 3.1.0-1); the
+                     patches are applied to a temporary copy by build.sh
+  patches/           the source patches as a numbered series (see below)
+  debian/            Debian packaging used by build.sh
+  build.sh           build and packaging script
+  build-appimage.sh  portable AppImage builder
+  info.txt           this file
+
+Package
+-------
+  File:          vokoscreen-ng_3.1.0-1_amd64.deb
+  Package name:  vokoscreen-ng
+  Version:       3.1.0-1
+  Architecture:  amd64
+  Package size:  1.7M
+  Status:        same version as the installed distribution build - reinstall to replace it
+  Built:         2026-12-15 23:23:28
+
+Patches
+-------
+  The patches are a numbered series and apply in ascending order to the
+  pristine vokoscreenNG 3.1.0 source. Each patch builds on the previous
+  one.
+
+  001-recording-finished-osd.patch
+      Adds the option "Recording Finished" directly below "Countdown" in
+      the Screencast tab, with a slider for the display duration
+      (0 - 5 seconds, 0 = off). After a screen recording is stopped, the
+      message "Recording Finished" is shown in the middle of the screen;
+      it does not block mouse or keyboard input. The value is stored with
+      all other settings. The maximum of the Countdown slider is set to
+      5 seconds as well, and the new text is added to all translations.
+
+      Changed files:
+        src/countdown/QvkCountdown.{h,cpp}
+        src/countdown/QvkCountdownWindow.{h,cpp}
+        src/mainwindow.{h,cpp}
+        src/formMainWindow.ui
+        src/language/*.ts, src/vokoscreen-version-3.ts
+
+  002-countdown-flicker.patch
+      Fixes the countdown that sometimes flickered into the first frames
+      of a recording:
+        - the countdown window opacity is set to 0 before it is hidden, so
+          the fade-out animation of the window manager/compositor is not
+          visible on the screen any more
+        - the recording start is delayed by 300 ms after the countdown
+          window is hidden, so the window is really gone and the screen is
+          repainted before the capture starts
+        - a still visible "Recording Finished" message is hidden when a
+          new recording is started, and a pending countdown finish is
+          cancelled when a countdown is aborted
+
+      Changed files:
+        src/countdown/QvkCountdown.{h,cpp}
+        src/countdown/QvkCountdownWindow.{h,cpp}
+        src/mainwindow.cpp
+
+      Background: the problem is not reported in the vokoscreenNG issue
+      tracker, and the upstream code still hides the countdown window and
+      starts the recording in the same event loop turn. With an active
+      compositor a hidden window is faded out (about 250 ms in KWin), and
+      that fading window was captured when the recording started.
+
+  003-titlebar-with-fixes.patch
+      Adds "(with fixes)" after the application name in the window title:
+      the title bar shows "vokoscreenNG (with fixes) 3.1.0" instead of
+      "vokoscreenNG 3.1.0". Both the X11 and the Wayland main windows are
+      updated.
+
+      Changed files:
+        src/mainwindow.cpp
+        src/wayland/mainWindow_wl.cpp
+
+  See patches/README.md for the patch numbering.
+
+Installation
+------------
+  sudo apt install --reinstall ./build/vokoscreen-ng_3.1.0-1_amd64.deb
+
+  or:
+  sudo dpkg -i build/vokoscreen-ng_3.1.0-1_amd64.deb
+  sudo apt -f install
+
+  Reinstalling is required because the package has the same version as
+  the installed distribution build but different content.
+
+Uninstall / go back to the distribution package
+-----------------------------------------------
+  sudo apt remove vokoscreen-ng
+  sudo apt install --reinstall vokoscreen-ng            # distribution version
+  sudo apt install --reinstall vokoscreen-ng=3.1.0-1   # exact distribution version
+
+Rebuild
+-------
+  build.sh uses the pristine source tree in ./vokoscreenNG-3.1.0
+  (downloading vokoscreen-ng_3.1.0.orig.tar.gz from the Ubuntu archive when
+  it is missing), copies it to build/work and applies every patch in
+  ./patches in ascending order to that copy:
+
+    ./build.sh
+
+    ./build.sh --sysroot DIR   # use extracted development headers
+    ./build.sh --help
+
+  The AppImage is built from the Debian package with:
+
+    ./build-appimage.sh
+
+  The package was compiled against development headers extracted
+from the official distribution packages (qmake sysroot: /tmp/opencode/debs/sysroot),
+because the -dev packages could not be installed on this build host.
+The binary links against the normal system libraries; it contains no
+RPATH/RUNPATH and no bundled libraries.
+
+  Only packages whose version is newer than the installed one are removed
+  from the build directory; a package with the same version is kept,
+  because it replaces the distribution build.
+

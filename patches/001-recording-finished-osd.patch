@@ -1,0 +1,1030 @@
+diff --git a/src/countdown/QvkCountdown.cpp b/src/countdown/QvkCountdown.cpp
+index 3473a34..11653fe 100644
+--- a/src/countdown/QvkCountdown.cpp
++++ b/src/countdown/QvkCountdown.cpp
+@@ -65,17 +65,28 @@ void QvkCountdown::createCountdownWindow()
+     x = 0;
+     y = 0;
+     Width = 300;
+-    Height = 300;;
++    Height = 300;
++    centerX = 0;
++    centerY = 0;
++    osdWidth = 480;
++    osdHeight = 160;
+ 
+     vkCountdownWindow->x = 0;
+     vkCountdownWindow->y = 0;
+     vkCountdownWindow->Width = 300;
+-    vkCountdownWindow->Height = 300;;
++    vkCountdownWindow->Height = 300;
+ }
+ 
+ 
+ void QvkCountdown::startCountdown( int value )
+ {
++    // The countdown window has a clickable cancel button
++#if QT_VERSION >= QT_VERSION_CHECK( 5, 12, 0 )
++    if ( vkCountdownWindow->windowFlags().testFlag( Qt::WindowTransparentForInput ) == true )
++    {
++        vkCountdownWindow->setWindowFlag( Qt::WindowTransparentForInput, false );
++    }
++#endif
+     vkCountdownWindow->setGeometry( x, y, Width, Height );
+     vkCountdownWindow->show();
+     vkCountdownWindow->countValue = value;
+@@ -116,3 +127,21 @@ void QvkCountdown::slot_cancel( bool value )
+     animationTimer->stop();
+     emit signal_countDownCancel( value);
+ }
++
++void QvkCountdown::startRecordingFinished( int seconds )
++{
++    int x_osd = centerX - osdWidth / 2;
++    int y_osd = centerY - osdHeight / 2;
++
++    // The OSD must not block mouse or keyboard
++#if QT_VERSION >= QT_VERSION_CHECK( 5, 12, 0 )
++    if ( vkCountdownWindow->windowFlags().testFlag( Qt::WindowTransparentForInput ) == false )
++    {
++        vkCountdownWindow->setWindowFlag( Qt::WindowTransparentForInput, true );
++    }
++#endif
++    vkCountdownWindow->setGeometry( x_osd, y_osd, osdWidth, osdHeight );
++    vkCountdownWindow->show();
++    vkCountdownWindow->startRecordingFinished( seconds );
++    vkCountdownWindow->raise();
++}
+diff --git a/src/countdown/QvkCountdown.h b/src/countdown/QvkCountdown.h
+index d46599a..dd8a3ef 100644
+--- a/src/countdown/QvkCountdown.h
++++ b/src/countdown/QvkCountdown.h
+@@ -36,10 +36,15 @@ public:
+     virtual ~QvkCountdown();
+     void init();
+     void startCountdown(int value );
++    void startRecordingFinished( int seconds );
+     int x;
+     int y;
+     int Width;
+     int Height;
++    int centerX;
++    int centerY;
++    int osdWidth;
++    int osdHeight;
+ 
+     
+ public slots:
+diff --git a/src/countdown/QvkCountdownWindow.cpp b/src/countdown/QvkCountdownWindow.cpp
+index 07f9955..2757b25 100644
+--- a/src/countdown/QvkCountdownWindow.cpp
++++ b/src/countdown/QvkCountdownWindow.cpp
+@@ -25,6 +25,7 @@
+ #include <QDialogButtonBox>
+ #include <QPushButton>
+ #include <QBitmap>
++#include <QTimer>
+ 
+ #ifdef Q_OS_LINUX
+ #include <QX11Info>
+@@ -34,6 +35,13 @@ QvkCountdownWindow::QvkCountdownWindow( QWidget *parent )
+ {
+     setParent( parent );
+ 
++    recordingFinishedValue = 0;
++
++    recordingFinishedTimer = new QTimer( this );
++    recordingFinishedTimer->setTimerType( Qt::PreciseTimer );
++    recordingFinishedTimer->setSingleShot( true );
++    connect( recordingFinishedTimer, SIGNAL( timeout() ), this, SLOT( slot_hideRecordingFinished() ) );
++
+ #ifdef Q_OS_LINUX
+     if ( QX11Info::isCompositingManagerRunning() == true )
+     {
+@@ -66,7 +74,7 @@ void QvkCountdownWindow::paintEvent( QPaintEvent *event )
+ {
+   (void)event;
+ 
+-    QPixmap pixmap( 300 * devicePixelRatioF(), 300 * devicePixelRatioF() );
++    QPixmap pixmap( width() * devicePixelRatioF(), height() * devicePixelRatioF() );
+     pixmap.fill( Qt::transparent );
+     pixmap.setDevicePixelRatio( devicePixelRatioF() );
+ 
+@@ -74,6 +82,46 @@ void QvkCountdownWindow::paintEvent( QPaintEvent *event )
+     painterPixmap.begin( &pixmap );
+     painterPixmap.setRenderHints( QPainter::Antialiasing, true );
+ 
++    // ---------------- Recording Finished OSD ----------------
++    if ( recordingFinishedValue > 0 )
++    {
++        QRectF panel( 2, 2, width() - 4, height() - 4 );
++
++        QBrush brush;
++        brush.setColor( QColor( 0, 0, 0, 200 ) );
++        brush.setStyle( Qt::SolidPattern );
++        QPen pen;
++        pen.setColor( QColor( 220, 30, 30 ) );
++        pen.setWidth( 3 );
++        painterPixmap.setBrush( brush );
++        painterPixmap.setPen( pen );
++        painterPixmap.drawRoundedRect( panel, 16, 16 );
++
++        QFont font;
++        font.setBold( true );
++        font.setPointSize( 30 );
++        QString text = tr( "Recording Finished" );
++        QFontMetrics fontMetrics( font );
++        while ( ( font.pointSize() > 8 ) and ( fontMetrics.horizontalAdvance( text ) > static_cast<int>( panel.width() ) - 40 ) )
++        {
++            font.setPointSize( font.pointSize() - 1 );
++            fontMetrics = QFontMetrics( font );
++        }
++
++        painterPixmap.setFont( font );
++        painterPixmap.setPen( Qt::white );
++        painterPixmap.drawText( panel, Qt::AlignCenter, text );
++
++        painterPixmap.end();
++
++        QPainter painter;
++        painter.begin( this );
++        painter.drawPixmap( QPointF( 0, 0 ), pixmap );
++        painter.end();
++
++        return;
++    }
++
+     painterPixmap.setRenderHints( QPainter::Antialiasing, true );
+     QPen pen;
+     QBrush brush;
+@@ -153,3 +201,21 @@ void QvkCountdownWindow::mousePressEvent( QMouseEvent *event )
+     }
+ }
+ 
++
++void QvkCountdownWindow::slot_hideRecordingFinished()
++{
++    recordingFinishedValue = 0;
++    hide();
++}
++
++
++void QvkCountdownWindow::startRecordingFinished( int seconds )
++{
++    // The countdown uses setMask(), that mask must not clip the OSD
++    clearMask();
++
++    recordingFinishedValue = seconds;
++    recordingFinishedTimer->start( seconds * 1000 );
++    update();
++}
++
+diff --git a/src/countdown/QvkCountdownWindow.h b/src/countdown/QvkCountdownWindow.h
+index 2001755..2ae5580 100644
+--- a/src/countdown/QvkCountdownWindow.h
++++ b/src/countdown/QvkCountdownWindow.h
+@@ -39,15 +39,21 @@ public:
+     int Height;
+     int countValue;
+     int gradValue;
++    // Recording finished mode: when > 0 the OSD shows "Recording Finished"
++    // and hides itself automatically after this many seconds.
++    int recordingFinishedValue;
+ 
+     
+ public slots:
++    void slot_hideRecordingFinished();
++    void startRecordingFinished( int seconds );
+ 
+ 
+ private:
+     int oldCountValue;
+     QString cancelText = "Cancel";
+     QRectF rectCancel;
++    QTimer *recordingFinishedTimer;
+ 
+ 
+ private slots:
+diff --git a/src/formMainWindow.ui b/src/formMainWindow.ui
+index 40bc07b..f44e1b0 100644
+--- a/src/formMainWindow.ui
++++ b/src/formMainWindow.ui
+@@ -543,17 +543,24 @@
+                  </widget>
+                 </item>
+                 <item row="3" column="0">
+-                 <spacer name="verticalSpacer_20">
+-                  <property name="orientation">
+-                   <enum>Qt::Vertical</enum>
++                 <widget class="QLabel" name="labelScreencastRecordingFinishedText">
++                  <property name="toolTip">
++                   <string>Show a &quot;Recording Finished&quot; message on the screen after the recording stops. The slider sets the duration in seconds (0 = off).</string>
+                   </property>
+-                  <property name="sizeHint" stdset="0">
+-                   <size>
+-                    <width>20</width>
+-                    <height>40</height>
+-                   </size>
++                  <property name="text">
++                   <string>Recording Finished</string>
+                   </property>
+-                 </spacer>
++                  <property name="alignment">
++                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
++                  </property>
++                 </widget>
++                </item>
++                <item row="3" column="3">
++                 <widget class="QToolButton" name="help_screencast_recordingfinished">
++                  <property name="text">
++                   <string notr="true">Help</string>
++                  </property>
++                 </widget>
+                 </item>
+                 <item row="4" column="0" colspan="3">
+                  <layout class="QHBoxLayout" name="horizontalLayout_13">
+diff --git a/src/language/ar.ts b/src/language/ar.ts
+index 3d9f4d2..a6d3b51 100644
+--- a/src/language/ar.ts
++++ b/src/language/ar.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>عدّ تنازلي</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>حجم ملف الفيديو</translation>
+diff --git a/src/language/ca.ts b/src/language/ca.ts
+index 5fa223e..8729dc6 100644
+--- a/src/language/ca.ts
++++ b/src/language/ca.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Compte enrere</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Mida del vídeo:</translation>
+diff --git a/src/language/cs_CZ.ts b/src/language/cs_CZ.ts
+index cf18354..caff2b8 100644
+--- a/src/language/cs_CZ.ts
++++ b/src/language/cs_CZ.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Odpočítávání</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Velikost videa:</translation>
+diff --git a/src/language/da_DK.ts b/src/language/da_DK.ts
+index ee3d909..a6e38ec 100644
+--- a/src/language/da_DK.ts
++++ b/src/language/da_DK.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Nedtælling</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videostørrelse:</translation>
+diff --git a/src/language/de_AT.ts b/src/language/de_AT.ts
+index cc8b360..8311086 100644
+--- a/src/language/de_AT.ts
++++ b/src/language/de_AT.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Countdown</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videogröße:</translation>
+diff --git a/src/language/de_CH.ts b/src/language/de_CH.ts
+index 81111b3..2a06759 100644
+--- a/src/language/de_CH.ts
++++ b/src/language/de_CH.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Countdown</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videogröße:</translation>
+diff --git a/src/language/de_DE.ts b/src/language/de_DE.ts
+index 6d1d9e3..06c4a43 100644
+--- a/src/language/de_DE.ts
++++ b/src/language/de_DE.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Countdown</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videogröße:</translation>
+diff --git a/src/language/el_GR.ts b/src/language/el_GR.ts
+index f886b8e..adb8f1f 100644
+--- a/src/language/el_GR.ts
++++ b/src/language/el_GR.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Αντίστροφη μέτρηση</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Μέγεθος βίντεο:</translation>
+diff --git a/src/language/eo.ts b/src/language/eo.ts
+index 683355d..7bf6568 100644
+--- a/src/language/eo.ts
++++ b/src/language/eo.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Ĝisnombrado</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Grando de la video:</translation>
+diff --git a/src/language/es.ts b/src/language/es.ts
+index 3d5aa28..bb17c58 100644
+--- a/src/language/es.ts
++++ b/src/language/es.ts
+@@ -245,6 +245,10 @@
+         <source>Countdown</source>
+         <translation>Cuenta regresiva</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamaño de vídeo:</translation>
+diff --git a/src/language/es_419.ts b/src/language/es_419.ts
+index 72052b1..5a580de 100644
+--- a/src/language/es_419.ts
++++ b/src/language/es_419.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Conteo regresivo</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamaño video:</translation>
+diff --git a/src/language/es_AR.ts b/src/language/es_AR.ts
+index 567d788..b2b1a2e 100644
+--- a/src/language/es_AR.ts
++++ b/src/language/es_AR.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Cuenta regresiva</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamaño de video:</translation>
+diff --git a/src/language/es_MX.ts b/src/language/es_MX.ts
+index 3677fc2..9ab0622 100644
+--- a/src/language/es_MX.ts
++++ b/src/language/es_MX.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Cuenta regresiva</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamaño del video:</translation>
+diff --git a/src/language/eu_ES.ts b/src/language/eu_ES.ts
+index 537dd91..299d736 100644
+--- a/src/language/eu_ES.ts
++++ b/src/language/eu_ES.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Atzera-kontua</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Bideoaren tamaina:</translation>
+diff --git a/src/language/fa_IR.ts b/src/language/fa_IR.ts
+index 6e478a1..4428984 100644
+--- a/src/language/fa_IR.ts
++++ b/src/language/fa_IR.ts
+@@ -246,6 +246,10 @@
+         <source>Countdown</source>
+         <translation>شمارنده</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>اندازه ویدیو:</translation>
+diff --git a/src/language/fi_FI.ts b/src/language/fi_FI.ts
+index 829a2e2..dc9d4ad 100644
+--- a/src/language/fi_FI.ts
++++ b/src/language/fi_FI.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Lähtölaskenta</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videon koko:</translation>
+diff --git a/src/language/fr_FR.ts b/src/language/fr_FR.ts
+index 1003f92..0873780 100644
+--- a/src/language/fr_FR.ts
++++ b/src/language/fr_FR.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Compte à rebours</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Taille video:</translation>
+diff --git a/src/language/hu.ts b/src/language/hu.ts
+index dc4e077..f5ec269 100644
+--- a/src/language/hu.ts
++++ b/src/language/hu.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Visszaszámlálás</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videóméret:</translation>
+diff --git a/src/language/id.ts b/src/language/id.ts
+index 6b21aaf..1b3a705 100644
+--- a/src/language/id.ts
++++ b/src/language/id.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Hitung mundur</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Ukuran video:</translation>
+diff --git a/src/language/it_IT.ts b/src/language/it_IT.ts
+index ca35012..75e2c1a 100644
+--- a/src/language/it_IT.ts
++++ b/src/language/it_IT.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Ritarda avvio</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Dimensioni video:</translation>
+diff --git a/src/language/ja_JP.ts b/src/language/ja_JP.ts
+index 1b99a1b..4a59724 100644
+--- a/src/language/ja_JP.ts
++++ b/src/language/ja_JP.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>カウントダウン</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>動画サイズ</translation>
+diff --git a/src/language/lt.ts b/src/language/lt.ts
+index 2260d46..293b647 100644
+--- a/src/language/lt.ts
++++ b/src/language/lt.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Atvirkštinis skaičiavimas</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Vaizdo dydis:</translation>
+diff --git a/src/language/nl_NL.ts b/src/language/nl_NL.ts
+index a1f945b..73fcb29 100644
+--- a/src/language/nl_NL.ts
++++ b/src/language/nl_NL.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Aftellen</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videoformaat:</translation>
+diff --git a/src/language/no.ts b/src/language/no.ts
+index b07da88..06c3805 100644
+--- a/src/language/no.ts
++++ b/src/language/no.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Nedtelling</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videostørrelse:</translation>
+diff --git a/src/language/pl_PL.ts b/src/language/pl_PL.ts
+index 46c011e..52555c8 100644
+--- a/src/language/pl_PL.ts
++++ b/src/language/pl_PL.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Odliczanie</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Rozmiar wideo:</translation>
+diff --git a/src/language/pt.ts b/src/language/pt.ts
+index 9b3a07f..0695a18 100644
+--- a/src/language/pt.ts
++++ b/src/language/pt.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Contagem decrescente</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamanho do vídeo:</translation>
+diff --git a/src/language/pt_BR.ts b/src/language/pt_BR.ts
+index 285e644..a79c9bf 100644
+--- a/src/language/pt_BR.ts
++++ b/src/language/pt_BR.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Contagem Regressiva</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamanho do vídeo:</translation>
+diff --git a/src/language/pt_PT.ts b/src/language/pt_PT.ts
+index c155b72..8e46fcd 100644
+--- a/src/language/pt_PT.ts
++++ b/src/language/pt_PT.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Contagem regressiva</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Tamanho do vídeo:</translation>
+diff --git a/src/language/ru.ts b/src/language/ru.ts
+index f04052d..9991a36 100644
+--- a/src/language/ru.ts
++++ b/src/language/ru.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Обратный отсчёт</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Размер видео:</translation>
+diff --git a/src/language/sk_SK.ts b/src/language/sk_SK.ts
+index a1a08cf..0d245f2 100644
+--- a/src/language/sk_SK.ts
++++ b/src/language/sk_SK.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Odpočítavanie</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Veľkosť videa:</translation>
+diff --git a/src/language/sl.ts b/src/language/sl.ts
+index 56c7a54..80cb868 100644
+--- a/src/language/sl.ts
++++ b/src/language/sl.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Odštevalnik</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Velikost videa:</translation>
+diff --git a/src/language/sr.ts b/src/language/sr.ts
+index 6415a80..23203ab 100644
+--- a/src/language/sr.ts
++++ b/src/language/sr.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Одбројавање</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Величина видеа</translation>
+diff --git a/src/language/sv_SE.ts b/src/language/sv_SE.ts
+index a2784f4..3dce28c 100644
+--- a/src/language/sv_SE.ts
++++ b/src/language/sv_SE.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Nedräkning</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Videostorlek:</translation>
+diff --git a/src/language/th_TH.ts b/src/language/th_TH.ts
+index 133a3c0..03585f8 100644
+--- a/src/language/th_TH.ts
++++ b/src/language/th_TH.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>นับถอยหลัง</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>ขนาดวีดีโอ</translation>
+diff --git a/src/language/tr_TR.ts b/src/language/tr_TR.ts
+index 6f928af..3a3563d 100644
+--- a/src/language/tr_TR.ts
++++ b/src/language/tr_TR.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Geri sayım</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Video boyutu:</translation>
+diff --git a/src/language/uk_UA.ts b/src/language/uk_UA.ts
+index eb600d6..7d9e664 100644
+--- a/src/language/uk_UA.ts
++++ b/src/language/uk_UA.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Зворотній відлік</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Розмір відеофайлу: </translation>
+diff --git a/src/language/vi.ts b/src/language/vi.ts
+index 2ffe692..d4d970c 100644
+--- a/src/language/vi.ts
++++ b/src/language/vi.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>Đếm ngược</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>Kích cỡ Video</translation>
+diff --git a/src/language/zh_CN.ts b/src/language/zh_CN.ts
+index 964de34..17b807a 100644
+--- a/src/language/zh_CN.ts
++++ b/src/language/zh_CN.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>倒计时</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>视频大小:</translation>
+diff --git a/src/language/zh_TW.ts b/src/language/zh_TW.ts
+index 98efd44..cbb68b5 100644
+--- a/src/language/zh_TW.ts
++++ b/src/language/zh_TW.ts
+@@ -244,6 +244,10 @@
+         <source>Countdown</source>
+         <translation>倒數計時</translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation>視訊尺寸：</translation>
+diff --git a/src/mainwindow.cpp b/src/mainwindow.cpp
+index 3f5f578..670cdca 100644
+--- a/src/mainwindow.cpp
++++ b/src/mainwindow.cpp
+@@ -66,10 +66,19 @@ QvkMainWindow::QvkMainWindow(QWidget *parent) : QMainWindow(parent),
+     sliderScreencastCountDown->setObjectName( "sliderScreencastCountDown" );
+     sliderScreencastCountDown->setTracking( true );
+     sliderScreencastCountDown->setMinimum( 0 );
+-    sliderScreencastCountDown->setMaximum( 30 );
++    sliderScreencastCountDown->setMaximum( 5 );
+     sliderScreencastCountDown->setValue( 0 );
+     sliderScreencastCountDown->show();
+ 
++    sliderScreencastRecordingFinished = new QvkSpezialSlider( Qt::Horizontal );
++    ui->gridLayout_9->addWidget( sliderScreencastRecordingFinished, 3, 1 );
++    sliderScreencastRecordingFinished->setObjectName( "sliderScreencastRecordingFinished" );
++    sliderScreencastRecordingFinished->setTracking( true );
++    sliderScreencastRecordingFinished->setMinimum( 0 );
++    sliderScreencastRecordingFinished->setMaximum( 5 );
++    sliderScreencastRecordingFinished->setValue( 0 );
++    sliderScreencastRecordingFinished->show();
++
+     sliderFrames = new QvkSpezialSlider( Qt::Horizontal );
+     ui->horizontalLayout_33->insertWidget( 0, sliderFrames );
+     sliderFrames->setObjectName( "sliderFrames" );
+@@ -282,6 +291,7 @@ QvkMainWindow::QvkMainWindow(QWidget *parent) : QMainWindow(parent),
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), ui->comboBoxScreencastScreen,        SLOT( setEnabled( bool ) ) );
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), ui->labelScreencastCountdownText,    SLOT( setEnabled( bool ) ) );
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), sliderScreencastCountDown, SLOT( setEnabled( bool ) ) );
++    connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), sliderScreencastRecordingFinished, SLOT( setEnabled( bool ) ) );
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), ui->frameAudio,            SLOT( setEnabled( bool ) ) );
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), ui->labelFrames,           SLOT( setEnabled( bool ) ) );
+     connect( ui->pushButtonStart, SIGNAL( clicked( bool ) ), ui->frameFrames,           SLOT( setEnabled( bool ) ) );
+@@ -317,6 +327,7 @@ QvkMainWindow::QvkMainWindow(QWidget *parent) : QMainWindow(parent),
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), ui->comboBoxScreencastScreen,        SLOT( setDisabled( bool ) ) );
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), ui->labelScreencastCountdownText,    SLOT( setDisabled( bool ) ) );
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), sliderScreencastCountDown, SLOT( setDisabled( bool ) ) );
++    connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), sliderScreencastRecordingFinished, SLOT( setDisabled( bool ) ) );
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), ui->frameAudio,            SLOT( setDisabled( bool ) ) );
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), ui->labelFrames,           SLOT( setDisabled( bool ) ) );
+     connect( ui->pushButtonStop, SIGNAL( clicked( bool ) ), ui->frameFrames,           SLOT( setDisabled( bool ) ) );
+@@ -417,6 +428,7 @@ QvkMainWindow::QvkMainWindow(QWidget *parent) : QMainWindow(parent),
+     connect( ui->checkBoxStartTime, SIGNAL( clicked( bool ) ),     ui->pushButtonStart, SLOT( setHidden( bool ) ) );
+     connect( ui->checkBoxStartTime, SIGNAL( clicked( bool ) ),     ui->labelScreencastCountdownText,  SLOT( setDisabled( bool ) ) );
+     connect( ui->checkBoxStartTime, SIGNAL( clicked( bool ) ),     sliderScreencastCountDown,         SLOT( setDisabled( bool ) ) );
++    connect( ui->checkBoxStartTime, SIGNAL( clicked( bool ) ),     sliderScreencastRecordingFinished, SLOT( setDisabled( bool ) ) );
+ 
+     connect( ui->checkBoxStopRecordingAfter, SIGNAL( toggled( bool ) ), ui->frameStopRecordingAfter, SLOT( setEnabled( bool ) ) );
+     connect( timerStopRecordingAfter,        SIGNAL( timeout() ),       ui->pushButtonStop, SLOT( click() ) );
+@@ -599,6 +611,8 @@ void QvkMainWindow::closeEvent( QCloseEvent *event )
+ {
+     Q_UNUSED(event);
+ 
++    isClosing = true;
++
+ #ifdef Q_OS_WIN
+     if ( vkCiscoOpenh264Controller->isShowCiscoFinishDialog == false )
+     {
+@@ -639,34 +653,50 @@ void QvkMainWindow::slot_vokoPlayer()
+  */
+ void QvkMainWindow::slot_comboBoxScreencastScreenCountdown( bool )
+ {
++    int centerX = 0;
++    int centerY = 0;
++
+     if ( ui->radioButtonScreencastFullscreen->isChecked() == true )
+     {
+         int index = ui->comboBoxScreencastScreen->currentIndex();
+         QList<QScreen *> screen = QGuiApplication::screens();
++        if ( ( index < 0 ) or ( index >= screen.count() ) )
++        {
++            index = 0;
++        }
+         int left = static_cast<int>( screen.at( index )->geometry().left() * screen.at( index )->devicePixelRatio() );
+         int top = static_cast<int>( screen.at( index )->geometry().top() * screen.at( index )->devicePixelRatio() );
+ 
+-        vkCountdown->x = left + screen.at( index )->geometry().width() / 2 - ( vkCountdown->Width / 2 );
+-        vkCountdown->y = top + screen.at( index )->geometry().height() / 2 - ( vkCountdown->Height / 2 );
++        centerX = left + screen.at( index )->geometry().width() / 2;
++        centerY = top + screen.at( index )->geometry().height() / 2;
+     }
+ 
+     if ( ui->radioButtonScreencastWindow->isChecked() == true )
+     {
+         QScreen *screen = QGuiApplication::primaryScreen();
+-        vkCountdown->x = ( screen->geometry().width() / 2 ) - ( vkCountdown->Width / 2 );
+-        vkCountdown->y = ( screen->geometry().height() / 2 ) - ( vkCountdown->Height / 2 );
++        centerX = screen->geometry().width() / 2;
++        centerY = screen->geometry().height() / 2;
+     }
+ 
+     if ( ui->radioButtonScreencastArea->isChecked() == true )
+     {
+         int index = ui->comboBoxScreencastScreenArea->currentIndex();
+         QList<QScreen *> screen = QGuiApplication::screens();
++        if ( ( index < 0 ) or ( index >= screen.count() ) )
++        {
++            index = 0;
++        }
+         int left = static_cast<int>( screen.at( index )->geometry().left() * screen.at( index )->devicePixelRatio() );
+         int top = static_cast<int>( screen.at( index )->geometry().top() * screen.at( index )->devicePixelRatio() );
+ 
+-        vkCountdown->x = left + screen.at( index )->geometry().width() / 2 - ( vkCountdown->Width / 2 );
+-        vkCountdown->y = top + screen.at( index )->geometry().height() / 2 - ( vkCountdown->Height / 2 );
++        centerX = left + screen.at( index )->geometry().width() / 2;
++        centerY = top + screen.at( index )->geometry().height() / 2;
+     }
++
++    vkCountdown->centerX = centerX;
++    vkCountdown->centerY = centerY;
++    vkCountdown->x = centerX - ( vkCountdown->Width / 2 );
++    vkCountdown->y = centerY - ( vkCountdown->Height / 2 );
+ }
+ 
+ 
+@@ -1935,6 +1965,8 @@ void QvkMainWindow::slot_preStop()
+ 
+ void QvkMainWindow::slot_Stop()
+ {
++    bool showRecordingFinishedOSD = false;
++
+     if ( vkLimitDiskFreeSpace->isStorageOK() == false )
+     {
+         ui->checkBoxShowInSystray->click();
+@@ -1945,11 +1977,8 @@ void QvkMainWindow::slot_Stop()
+     if ( cancel == true )
+     {
+         cancel = false;
+-        goto Cancel;
+     }
+-
+-
+-    if ( wantRecording == true )
++    else if ( wantRecording == true )
+     {
+         // wait for EOS
+         bool a = gst_element_send_event( pipeline, gst_event_new_eos() );
+@@ -1969,9 +1998,10 @@ void QvkMainWindow::slot_Stop()
+         Q_UNUSED(ret);
+         gst_object_unref( pipeline );
+         qDebug().noquote() << global::nameOutput << "Stop record";
+-    }
+ 
+-Cancel:
++        // A recording was really stopped, so we can show the OSD
++        showRecordingFinishedOSD = true;
++    }
+ 
+     #ifdef Q_OS_WIN
+        soundEffect->stop();
+@@ -1994,6 +2024,14 @@ Cancel:
+     {
+         showNormal();
+     }
++
++    // Show "Recording Finished" OSD after stopping the recording
++    if ( ( showRecordingFinishedOSD == true ) and
++         ( isClosing == false ) and
++         ( sliderScreencastRecordingFinished->value() > 0 ) )
++    {
++        vkCountdown->startRecordingFinished( sliderScreencastRecordingFinished->value() );
++    }
+ }
+ 
+ 
+diff --git a/src/mainwindow.h b/src/mainwindow.h
+index 5ed1996..177337c 100644
+--- a/src/mainwindow.h
++++ b/src/mainwindow.h
+@@ -79,6 +79,7 @@ private:
+     QvkShowClick *vkShowClick;
+ 
+     QvkSpezialSlider *sliderScreencastCountDown;
++    QvkSpezialSlider *sliderScreencastRecordingFinished;
+     QvkSpezialSlider *sliderX264;
+     QvkSpezialSlider *sliderOpenh264;
+     QvkSpezialSlider *sliderVp8;
+@@ -208,6 +209,7 @@ signals:
+ 
+ 
+ protected:
++    bool isClosing = false;
+     void closeEvent( QCloseEvent *event );
+     void resizeEvent( QResizeEvent *event );
+ 
+diff --git a/src/vokoscreen-version-3.ts b/src/vokoscreen-version-3.ts
+index 0493222..dd72b4f 100644
+--- a/src/vokoscreen-version-3.ts
++++ b/src/vokoscreen-version-3.ts
+@@ -246,6 +246,10 @@
+         <source>Countdown</source>
+         <translation type="unfinished"></translation>
+     </message>
++    <message>
++        <source>Recording Finished</source>
++        <translation type="unfinished"></translation>
++    </message>
+     <message>
+         <source>Video size:</source>
+         <translation type="unfinished"></translation>
